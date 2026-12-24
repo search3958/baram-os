@@ -85,6 +85,14 @@ fn gaussian_convolution_with_scratch(
         }
         return;
     }
+    // x86_64 without compile-time AVX2 (the default x86_64-unknown-uefi
+    // build) uses the scalar convolution. Previously this branch was missing
+    // and gaussian regions were left untouched in that build.
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
+    {
+        gaussian_convolution_scalar_with_buffers(src, dst, tmp, w, h, &kernel, blur_r);
+        return;
+    }
     #[cfg(target_arch = "aarch64")]
     unsafe {
         neon::blur_h_simd(src, tmp, w, h, &kernel, blur_r);

@@ -4,12 +4,15 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-default = ["ttf"]
+default = ["ttf", "screen"]
 ttf = ["baram-font/ttf"]
 bdf = ["baram-font/bdf"]
+# Screen-backed bitmap text helpers (`ui::put_str` ...). Host unit tests and
+# benchmarks build this crate without the UEFI GOP `Screen`.
+screen = []
 
 [dependencies]
-baram-core = { path = "../baram-core" }
+baram-core = { path = "../baram-core", default-features = false }
 baram-font = { path = "../baram-font", default-features = false }
 libm = { workspace = true }
 kurbo = { workspace = true }

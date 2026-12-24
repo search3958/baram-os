@@ -1,5 +1,8 @@
+#[cfg(any(feature = "uefi", feature = "esp32s3"))]
 use crate::color::Color;
+#[cfg(any(feature = "uefi", feature = "esp32s3"))]
 use alloc::vec::Vec;
+#[cfg(any(feature = "uefi", feature = "esp32s3"))]
 use core::ptr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +110,7 @@ fn avx2_available() -> bool {
     }
 }
 
-#[cfg(all(feature = "uefi", target_arch = "x86_64"))]
+#[cfg(all(feature = "uefi", target_arch = "x86_64", target_feature = "avx2"))]
 unsafe fn copy_swap_rb_avx2(src: *const u32, dst: *mut u32, len: usize, wc: bool) {
     use core::arch::x86_64::*;
     let keep = _mm256_set1_epi32(0xff00_ff00u32 as i32);
@@ -136,7 +139,7 @@ unsafe fn copy_swap_rb_avx2(src: *const u32, dst: *mut u32, len: usize, wc: bool
     }
 }
 
-#[cfg(all(feature = "uefi", target_arch = "x86_64"))]
+#[cfg(all(feature = "uefi", target_arch = "x86_64", target_feature = "avx2"))]
 unsafe fn copy_pixels_avx2(src: *const u32, dst: *mut u32, len: usize, wc: bool) {
     use core::arch::x86_64::*;
     let mut i = 0usize;
@@ -160,19 +163,14 @@ unsafe fn copy_swap_rb(
     write_combining: bool,
     avx2: bool,
 ) {
-    #[cfg(all(target_arch = "x86_64"))]
-    {
-        if avx2 {
-            copy_swap_rb_avx2(src, dst, len, write_combining);
-            return;
-        }
-        let keep = 0xff00_ff00u32;
-        let red = 0x00ff_0000u32;
-        let blue = 0x0000_00ffu32;
-        for i in 0..len {
-            let p = *src.add(i);
-            *dst.add(i) = (p & keep) | ((p & red) >> 16) | ((p & blue) << 16);
-        }
+    // AVX2 intrinsics are only compiled in when the crate is built with
+    // `-C target-feature=+avx2`. On the default x86_64-unknown-uefi build
+    // (SSE/AVX disabled in the target spec) un-gated intrinsics lower to
+    // very slow un-inlined code, so the plain scalar loop is the fast and
+    // correct path there.
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    if avx2 {
+        copy_swap_rb_avx2(src, dst, len, write_combining);
         return;
     }
 
@@ -202,11 +200,33 @@ unsafe fn copy_swap_rb(
         return;
     }
 
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    for i in 0..len {
-        let p = *src.add(i);
-        *dst.add(i) = (p & 0xff00_ff00) | ((p & 0x00ff_0000) >> 16) | ((p & 0x0000_00ff) << 16);
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let keep = 0xff00_ff00u32;
+        let red = 0x00ff_0000u32;
+        let blue = 0x0000_00ffu32;
+        for i in 0..len {
+            let p = *src.add(i);
+            *dst.add(i) = (p & keep) | ((p & red) >> 16) | ((p & blue) << 16);
+        }
+        #[cfg(target_arch = "x86_64")]
+        if write_combining {
+            core::arch::x86_64::_mm_sfence();
+        }
+        let _ = write_combining;
     }
+}
+
+#[cfg(all(feature = "uefi", target_arch = "x86_64"))]
+#[inline(always)]
+fn off_base_of(y: usize, stride: usize, x: usize) -> usize {
+    (y * stride + x) * 4
+}
+
+#[cfg(all(feature = "uefi", not(target_arch = "x86_64")))]
+#[inline(always)]
+fn off_base_of(y: usize, stride: usize, x: usize) -> usize {
+    (y * stride + x) * 4
 }
 
 #[cfg(feature = "uefi")]
@@ -285,9 +305,9 @@ impl Screen {
             (fb.as_mut_ptr() as usize, fb.size())
         };
         let write_combining = enable_framebuffer_write_combining(fb_base, fb_size);
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
         let avx2 = avx2_available();
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
         let avx2 = false;
 
         Ok(Screen {
@@ -340,6 +360,7 @@ impl Screen {
     }
 }
 
+#[cfg(any(feature = "uefi", feature = "esp32s3"))]
 impl Screen {
     pub fn width(&self) -> usize {
         self.info.width
@@ -459,6 +480,14 @@ impl Screen {
 
     #[cfg(feature = "uefi")]
     pub fn flush_layer_row_range(&mut self, y: usize, x_offset: usize, row: &[u32]) {
+        self.flush_layer_row_raw(y, x_offset, row, true);
+    }
+
+    /// Write one layer scanline into the GOP framebuffer. `fence` controls
+    /// whether the write-combining fence is issued immediately; rectangle
+    /// flushes pass `false` for every row and fence once at the end.
+    #[cfg(feature = "uefi")]
+    fn flush_layer_row_raw(&mut self, y: usize, x_offset: usize, row: &[u32], fence: bool) {
         if y >= self.info.height || x_offset >= self.info.width {
             return;
         }
@@ -466,34 +495,83 @@ impl Screen {
         let stride = self.info.stride;
         let base = self.fb_ptr;
         let n = row.len().min(self.info.width.saturating_sub(x_offset));
-        let off_base = (y * stride + x_offset) * 4;
+        let wc = self.write_combining && fence;
         match pf {
             PixelFormat::Rgb => unsafe {
                 copy_swap_rb(
                     row.as_ptr(),
-                    base.add(off_base) as *mut u32,
+                    base.add(off_base_of(y, stride, x_offset)) as *mut u32,
                     n,
-                    self.write_combining,
+                    wc,
                     self.avx2,
                 );
             },
             _ => unsafe {
                 #[cfg(all(target_arch = "x86_64"))]
                 {
+                    #[cfg(target_feature = "avx2")]
                     if self.avx2 {
                         copy_pixels_avx2(
                             row.as_ptr(),
-                            base.add(off_base) as *mut u32,
+                            base.add(off_base_of(y, stride, x_offset)) as *mut u32,
                             n,
-                            self.write_combining,
+                            wc,
                         );
                     } else {
-                        ptr::copy_nonoverlapping(row.as_ptr(), base.add(off_base) as *mut u32, n);
+                        ptr::copy_nonoverlapping(
+                            row.as_ptr(),
+                            base.add(off_base_of(y, stride, x_offset)) as *mut u32,
+                            n,
+                        );
                     }
                 }
                 #[cfg(not(target_arch = "x86_64"))]
-                ptr::copy_nonoverlapping(row.as_ptr(), base.add(off_base) as *mut u32, n);
+                ptr::copy_nonoverlapping(
+                    row.as_ptr(),
+                    base.add(off_base_of(y, stride, x_offset)) as *mut u32,
+                    n,
+                );
             },
+        }
+    }
+
+    /// Flush a rectangle of `buf` (logical 0xFFRRGGBB pixels) into the
+    /// framebuffer. A write-combining framebuffer gets a single sfence for
+    /// the whole damage rectangle instead of one sfence per scanline, so the
+    /// store buffers of consecutive rows can drain together.
+    #[cfg(feature = "uefi")]
+    pub fn flush_layer_rect(
+        &mut self,
+        buf: &[u32],
+        buf_stride: usize,
+        x0: usize,
+        y0: usize,
+        x1: usize,
+        y1: usize,
+    ) {
+        let x0 = x0.min(self.info.width);
+        let x1 = x1.min(self.info.width);
+        let y0 = y0.min(self.info.height);
+        let y1 = y1.min(self.info.height);
+        if x0 >= x1 || y0 >= y1 || buf.len() < buf_stride.saturating_mul(y1) {
+            return;
+        }
+        for y in y0..y1 {
+            let row_start = y * buf_stride + x0;
+            let row = &buf[row_start..row_start + (x1 - x0)];
+            self.flush_layer_row_raw(y, x0, row, false);
+        }
+        self.fence_write_combining();
+    }
+
+    #[inline]
+    fn fence_write_combining(&self) {
+        if !self.write_combining {
+            return;
+        }
+        #[cfg(target_arch = "x86_64")]
+        unsafe {
+            core::arch::x86_64::_mm_sfence();
         }
     }
 

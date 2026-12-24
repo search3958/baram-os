@@ -1,3 +1,6 @@
+// AVX2 intrinsics are only compiled when the crate is built with
+// `-C target-feature=+avx2`: x86_64-unknown-uefi disables SSE/AVX and uses the
+// soft-float ABI, where un-gated intrinsics degrade to very slow code.
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 mod avx2 {
     use super::*;
@@ -5,7 +8,6 @@ mod avx2 {
 
     const BLOCK_W: usize = 32;
 
-    #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn load8(ptr: *const u32) -> (__m256i, __m256i, __m256i) {
         let p = _mm256_loadu_si256(ptr as *const __m256i);
@@ -17,7 +19,6 @@ mod avx2 {
         )
     }
 
-    #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn store8(ptr: *mut u32, r: __m256i, g: __m256i, b: __m256i) {
         let out = _mm256_or_si256(
@@ -27,7 +28,7 @@ mod avx2 {
         _mm256_storeu_si256(ptr as *mut __m256i, out);
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn load4(ptr: *const u32) -> (__m128i, __m128i, __m128i) {
         let p = _mm_loadu_si128(ptr as *const __m128i);
         let mask = _mm_set1_epi32(0xFF);
@@ -38,13 +39,12 @@ mod avx2 {
         )
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn store4(ptr: *mut u32, r: __m128i, g: __m128i, b: __m128i) {
         let out = _mm_or_si128(_mm_or_si128(_mm_slli_epi32(r, 16), _mm_slli_epi32(g, 8)), b);
         _mm_storeu_si128(ptr as *mut __m128i, out);
     }
 
-    #[target_feature(enable = "avx2")]
     pub unsafe fn blur_h_simd(
         src: &[u32],
         dst: &mut [u32],
@@ -115,7 +115,6 @@ mod avx2 {
         }
     }
 
-    #[target_feature(enable = "avx2")]
     pub unsafe fn blur_v_simd(
         src: &[u32],
         dst: &mut [u32],

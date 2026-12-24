@@ -1,0 +1,13 @@
+[package]
+name = "baram-lkpi"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "LinuxKPI-style compatibility shim layer for BaramOS (clean-room, no Linux code)"
+
+[features]
+default = ["http"]
+# Minimal HTTP/1.1 request/response codec exercised over the loopback netdev.
+http = []
+
+[dependencies]

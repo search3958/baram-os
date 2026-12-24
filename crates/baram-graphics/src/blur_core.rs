@@ -25,13 +25,22 @@ fn avx2_available() -> bool {
             false
         } else {
             let osxsave_cr4 = {
-                let cr4: u32;
-                core::arch::asm!(
-                    "mov {0}, cr4",
-                    out(reg) cr4,
-                    options(nostack, preserves_flags)
-                );
-                (cr4 & (1 << 18)) != 0
+                // CR4 is only readable at UEFI's ring 0; host tests rely on
+                // CPUID.OSXSAVE + XCR0 alone.
+                #[cfg(target_os = "uefi")]
+                {
+                    let cr4: u32;
+                    core::arch::asm!(
+                        "mov {0}, cr4",
+                        out(reg) cr4,
+                        options(nostack, preserves_flags)
+                    );
+                    (cr4 & (1 << 18)) != 0
+                }
+                #[cfg(not(target_os = "uefi"))]
+                {
+                    true
+                }
             };
             if !osxsave_cr4 {
                 false

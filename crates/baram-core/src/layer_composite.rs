@@ -27,6 +27,7 @@ impl LayerSystem {
         let shape_y = dy - original_dy;
         self.mark_dirty_rect(dx, dy, dx + w, dy + h);
 
+        let avx2 = simd_avx2();
         if r == 0 {
             for py in 0..h {
                 let src_y = sy + py;
@@ -37,31 +38,11 @@ impl LayerSystem {
                 let src_row_start = src_y * sw + sx;
                 let dst_row_start = dst_y * dw + dx;
                 let copy_w = w.min(sw - sx).min(dw - dx);
-
-                let mut all_opaque = true;
-                for px in 0..copy_w {
-                    if src.buf[src_row_start + px] == Color::TRANSPARENT.0 {
-                        all_opaque = false;
-                        break;
-                    }
-                }
-
-                if all_opaque {
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            src.buf.as_ptr().add(src_row_start),
-                            self.buf.as_mut_ptr().add(dst_row_start),
-                            copy_w,
-                        );
-                    }
-                } else {
-                    for px in 0..copy_w {
-                        let sp = src.buf[src_row_start + px];
-                        if sp != Color::TRANSPARENT.0 {
-                            self.buf[dst_row_start + px] = sp;
-                        }
-                    }
-                }
+                blit_row_keyed(
+                    &src.buf[src_row_start..src_row_start + copy_w],
+                    &mut self.buf[dst_row_start..dst_row_start + copy_w],
+                    avx2,
+                );
             }
             return;
         }
@@ -85,31 +66,11 @@ impl LayerSystem {
 
             if !in_top_corner && !in_bot_corner {
                 let copy_w = w.min(sw - sx).min(dw - dx);
-
-                let mut all_opaque = true;
-                for px in 0..copy_w {
-                    if src.buf[src_row + px] == Color::TRANSPARENT.0 {
-                        all_opaque = false;
-                        break;
-                    }
-                }
-
-                if all_opaque {
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            src.buf.as_ptr().add(src_row),
-                            self.buf.as_mut_ptr().add(dst_row),
-                            copy_w,
-                        );
-                    }
-                } else {
-                    for px in 0..copy_w {
-                        let sp = src.buf[src_row + px];
-                        if sp != Color::TRANSPARENT.0 {
-                            self.buf[dst_row + px] = sp;
-                        }
-                    }
-                }
+                blit_row_keyed(
+                    &src.buf[src_row..src_row + copy_w],
+                    &mut self.buf[dst_row..dst_row + copy_w],
+                    avx2,
+                );
                 continue;
             }
 
@@ -182,6 +143,7 @@ impl LayerSystem {
         };
         self.mark_dirty_rect(dx, dy, dx + w, dy + h);
 
+        let avx2 = simd_avx2();
         for py in 0..h {
             let src_y = sy + py;
             let dst_y = dy + py;
@@ -191,24 +153,12 @@ impl LayerSystem {
 
             let src_row = src_y * sw + sx;
             let dst_row = dst_y * dw + dx;
-            let max_px = w;
-
-            for px in 0..max_px {
-                let a = src.buf[src_row + px] & 0xFF;
-                if a == 0 {
-                    continue;
-                }
-                let inv = 255 - a;
-                let idx = dst_row + px;
-                let bg = self.buf[idx];
-                let br = (bg >> 16) & 0xFF;
-                let bg2 = (bg >> 8) & 0xFF;
-                let bb = bg & 0xFF;
-                let r = (br * inv) / 255;
-                let g = (bg2 * inv) / 255;
-                let b = (bb * inv) / 255;
-                self.buf[idx] = Color::rgb(r as u8, g as u8, b as u8).0;
-            }
+            let copy_w = w.min(sw - sx).min(dw - dx);
+            shadow_alpha_row(
+                &src.buf[src_row..src_row + copy_w],
+                &mut self.buf[dst_row..dst_row + copy_w],
+                avx2,
+            );
         }
     }
 
@@ -233,6 +183,7 @@ impl LayerSystem {
         };
         self.mark_dirty_rect(dx, dy, dx + copy_w, dy + h);
 
+        let avx2 = simd_avx2();
         for py in 0..h {
             let src_y = sy + py;
             let dst_y = dy + py;
@@ -242,31 +193,11 @@ impl LayerSystem {
 
             let src_row_start = src_y * sw + sx;
             let dst_row_start = dst_y * dw + dx;
-
-            let mut all_opaque = true;
-            for px in 0..copy_w {
-                if src.buf[src_row_start + px] == Color::TRANSPARENT.0 {
-                    all_opaque = false;
-                    break;
-                }
-            }
-
-            if all_opaque {
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        src.buf.as_ptr().add(src_row_start),
-                        self.buf.as_mut_ptr().add(dst_row_start),
-                        copy_w,
-                    );
-                }
-            } else {
-                for px in 0..copy_w {
-                    let sp = src.buf[src_row_start + px];
-                    if sp != Color::TRANSPARENT.0 {
-                        self.buf[dst_row_start + px] = sp;
-                    }
-                }
-            }
+            blit_row_keyed(
+                &src.buf[src_row_start..src_row_start + copy_w],
+                &mut self.buf[dst_row_start..dst_row_start + copy_w],
+                avx2,
+            );
         }
     }
 

@@ -11,6 +11,8 @@ Raspberry Pi 4B(マウスが動作しない)と一般的なx86_64ラップトッ
 - Warp4アプリ
 - アプリで使用可能なファイルシステム
 - xiaoシステムの追加
+- LinuxKPI方式の互換シム層 `crates/baram-lkpi`（kmalloc/printk/sync/MMIO/DMA/PCI/timer/workqueue/net_device/sk_buff/DRM 2D/HTTP）を追加。設計とGPL境界方針は [docs/baram-lkpi.md](docs/baram-lkpi.md)
+- コンポジタのキードblit単一パス化・影アルファのSIMD化・フレームバッファ転送の単一フェンス化・設定色キャッシュ
 
 ## ファイルシステム
 

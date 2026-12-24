@@ -13,6 +13,7 @@ static mut FB_W: usize = 0;
 static mut FB_H: usize = 0;
 static mut FB_STRIDE: usize = 0;
 
+#[cfg(any(feature = "uefi", feature = "esp32s3"))]
 pub unsafe fn init_screen(screen: &baram_core::Screen) {
     let info = screen.info();
     FB_BASE = info.base;

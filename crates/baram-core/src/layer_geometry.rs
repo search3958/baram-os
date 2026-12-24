@@ -34,6 +34,7 @@ impl LayerSystem {
     /// Use the logical pixel buffer owned by Screen. This is intended for
     /// single-task fullscreen applications; normal compositors continue to
     /// use independent layers through `new` and `new_transparent`.
+    #[cfg(any(feature = "uefi", feature = "esp32s3"))]
     pub fn new_screen_backed(screen: &mut Screen) -> Self {
         let w = screen.width();
         let h = screen.height();

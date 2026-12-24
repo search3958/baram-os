@@ -131,8 +131,14 @@ where
         FontSource::None => return false,
         // Embedded mode is retained for non-xiao callers and uses the same
         // small persistent glyph cache as the file-backed Xiao path.
+        #[cfg(feature = "uefi")]
         FontSource::Embedded(data) => with_embedded_glyph(data, ch, draw),
+        #[cfg(feature = "uefi")]
         FontSource::File(path) => with_file_glyph(path, ch, draw),
+        // ESP32-S3 reads BDF files through esp-hal flash; host builds have no
+        // storage backend for BDF glyphs (they only exercise the TTF path).
+        #[cfg(not(any(feature = "uefi", feature = "esp32s3")))]
+        FontSource::Embedded(_) | FontSource::File(_) => false,
     };
     if !drawn {
         // Cache misses as an empty glyph so advance()/put_str() never scan

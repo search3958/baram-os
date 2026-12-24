@@ -495,6 +495,37 @@ impl LayerSystem {
         self.fill_rect(x + w - 1, y, 1, h, c);
     }
 
+    #[cfg(feature = "uefi")]
+    pub fn flush(&mut self, screen: &mut Screen) {
+        let w = self.width;
+        let h = self.height;
+        if let Some((x0, y0, x1, y1)) = self.take_dirty() {
+            let x0 = x0.min(w);
+            let y0 = y0.min(h);
+            let x1 = x1.min(w);
+            let y1 = y1.min(h);
+            if x1 > x0 && y1 > y0 {
+                screen.flush_layer_rect(&self.buf, w, x0, y0, x1, y1);
+            }
+        }
+        self.frame_count += 1;
+    }
+
+    #[cfg(feature = "uefi")]
+    pub fn flush_rect(&mut self, screen: &mut Screen, x0: usize, y0: usize, x1: usize, y1: usize) {
+        let w = self.width;
+        let y0 = y0.min(self.height);
+        let y1 = y1.min(self.height);
+        let x0 = x0.min(w);
+        let x1 = x1.min(w);
+        if x0 < x1 && y0 < y1 {
+            screen.flush_layer_rect(&self.buf, w, x0, y0, x1, y1);
+        }
+        let _ = self.take_dirty();
+        self.frame_count += 1;
+    }
+
+    #[cfg(feature = "esp32s3")]
     pub fn flush(&mut self, screen: &mut Screen) {
         let w = self.width;
         let h = self.height;
@@ -513,6 +544,7 @@ impl LayerSystem {
         self.frame_count += 1;
     }
 
+    #[cfg(feature = "esp32s3")]
     pub fn flush_rect(&mut self, screen: &mut Screen, x0: usize, y0: usize, x1: usize, y1: usize) {
         let w = self.width;
         let y0 = y0.min(self.height);

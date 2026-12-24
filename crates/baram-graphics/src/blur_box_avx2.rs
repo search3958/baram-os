@@ -1,9 +1,9 @@
+// See blur_avx2.rs for the compile-time AVX2 gate.
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 mod box_avx2 {
     use super::*;
     use core::arch::x86_64::*;
 
-    #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn extract_channels(p: __m256i) -> (__m256i, __m256i, __m256i) {
         let mask = _mm256_set1_epi32(0xFF);
@@ -14,7 +14,6 @@ mod box_avx2 {
         )
     }
 
-    #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn pack_pixel(r: __m256i, g: __m256i, b: __m256i) -> __m256i {
         _mm256_or_si256(
@@ -23,7 +22,6 @@ mod box_avx2 {
         )
     }
 
-    #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn finalize(sum: __m256i, recip: __m256i) -> __m256i {
         let product = _mm256_mullo_epi32(sum, recip);
@@ -36,7 +34,6 @@ mod box_avx2 {
     }
 
     // 8列を同時に処理（列方向は連続メモリなので通常load/store）
-    #[target_feature(enable = "avx2")]
     pub unsafe fn box_blur_v_simd8(src: &[u32], dst: &mut [u32], w: usize, h: usize, r: i32) {
         let count = 2 * r + 1;
         let recip = _mm256_set1_epi32(box_recip(count));

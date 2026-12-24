@@ -1,8 +1,12 @@
 //! Small UEFI MP Services backed compute dispatcher.
 //!
 //! AP jobs must be pure CPU work: they must not call UEFI services or allocate.
+//! Host builds (unit tests and benchmarks) compile a serial fallback instead
+//! of firmware MP Services.
 
-use core::ffi::c_void;
+#[cfg(feature = "uefi")]
+mod imp {
+    use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams};
@@ -146,3 +150,29 @@ pub fn for_each<T: Sync>(count: usize, data: &T, job: fn(&T, usize)) {
         }
     }
 }
+
+}
+
+#[cfg(feature = "uefi")]
+pub use imp::{for_each, init, worker_count};
+
+#[cfg(not(feature = "uefi"))]
+mod serial {
+    pub fn init() -> usize {
+        0
+    }
+
+    pub fn worker_count() -> usize {
+        0
+    }
+
+    /// Serial fallback for host builds: run every job on the calling thread.
+    pub fn for_each<T: Sync>(count: usize, data: &T, job: fn(&T, usize)) {
+        for index in 0..count {
+            job(data, index);
+        }
+    }
+}
+
+#[cfg(not(feature = "uefi"))]
+pub use serial::{for_each, init, worker_count};

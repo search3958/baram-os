@@ -121,10 +121,19 @@ impl Config {
         config
     }
 
+    /// Look up a value by `a/b/c` or dotted `a.b.c` path. Walks the tree
+    /// without allocating: the previous implementation built a normalized
+    /// `String` and a `Vec<&str>` for every call, and the renderer queries
+    /// theme colors on every draw command.
     pub fn get(&self, path: &str) -> Option<&str> {
-        let normalized = path.replace('.', "/");
-        let parts: Vec<&str> = normalized.split('/').filter(|s| !s.is_empty()).collect();
-        self.find_node(&parts).map(|n| n.text_content())
+        let mut current = &self.root;
+        for part in path.split(|c| c == '/' || c == '.') {
+            if part.is_empty() {
+                continue;
+            }
+            current = current.children().iter().find(|c| c.tag() == part)?;
+        }
+        Some(current.text_content())
     }
 
     pub fn get_u32(&self, path: &str) -> Option<u32> {
@@ -187,6 +196,7 @@ impl Config {
         super::vfs::write_file(path, xml.as_bytes());
     }
 
+    #[allow(dead_code)]
     fn find_node(&self, parts: &[&str]) -> Option<&XmlNode> {
         let mut current = &self.root;
         for &part in parts {
@@ -552,8 +562,63 @@ pub fn get_f32(path: &str, default: f32) -> f32 {
     get_config().get_f32(path).unwrap_or(default)
 }
 
+/// Small revision-keyed cache for theme colors. `get_color` used to
+/// allocate and parse the path for every rectangle painted (hundreds of
+/// calls per frame); cache entries are dropped automatically whenever the
+/// configuration revision changes.
+const COLOR_CACHE_SLOTS: usize = 32;
+const COLOR_CACHE_KEY_MAX: usize = 48;
+
+#[derive(Clone, Copy)]
+struct ColorCacheEntry {
+    revision: usize,
+    len: u8,
+    valid: bool,
+    key: [u8; COLOR_CACHE_KEY_MAX],
+    value: baram_core::Color,
+}
+
+const EMPTY_COLOR_CACHE_ENTRY: ColorCacheEntry = ColorCacheEntry {
+    revision: usize::MAX,
+    len: 0,
+    valid: false,
+    key: [0; COLOR_CACHE_KEY_MAX],
+    value: baram_core::Color(0),
+};
+
+static mut COLOR_CACHE: [ColorCacheEntry; COLOR_CACHE_SLOTS] =
+    [EMPTY_COLOR_CACHE_ENTRY; COLOR_CACHE_SLOTS];
+static COLOR_CACHE_NEXT: AtomicUsize = AtomicUsize::new(0);
+
 pub fn get_color(path: &str, default: baram_core::Color) -> baram_core::Color {
-    get_config().get_color(path).unwrap_or(default)
+    let bytes = path.as_bytes();
+    if bytes.len() > COLOR_CACHE_KEY_MAX {
+        return get_config().get_color(path).unwrap_or(default);
+    }
+    let rev = revision();
+    unsafe {
+        let cache = &*core::ptr::addr_of!(COLOR_CACHE);
+        for entry in cache.iter() {
+            if entry.valid
+                && entry.revision == rev
+                && entry.len as usize == bytes.len()
+                && &entry.key[..bytes.len()] == bytes
+            {
+                return entry.value;
+            }
+        }
+    }
+    let value = get_config().get_color(path).unwrap_or(default);
+    let slot = COLOR_CACHE_NEXT.fetch_add(1, Ordering::Relaxed) % COLOR_CACHE_SLOTS;
+    unsafe {
+        let entry = &mut (*core::ptr::addr_of_mut!(COLOR_CACHE))[slot];
+        entry.valid = true;
+        entry.revision = rev;
+        entry.len = bytes.len() as u8;
+        entry.key[..bytes.len()].copy_from_slice(bytes);
+        entry.value = value;
+    }
+    value
 }
 
 #[cfg(test)]

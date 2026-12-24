@@ -3,9 +3,12 @@
 //! Everything here draws into a `Screen` using the 8x16 bitmap font and the
 //! palette defined in `gop::Color`.  No external dependencies.
 
+#[cfg(feature = "screen")]
 use baram_core::{Color, Screen};
+#[cfg(feature = "screen")]
 use baram_font::font::{self, GLYPH_H, GLYPH_W};
 
+#[cfg(feature = "screen")]
 pub fn put_char(screen: &mut Screen, x: usize, y: usize, c: u8, fg: Color, bg: Color) {
     #[cfg(feature = "ttf")]
     if baram_font::ttf_font::is_available() && c >= 0x20 {
@@ -44,6 +47,7 @@ pub fn put_char(screen: &mut Screen, x: usize, y: usize, c: u8, fg: Color, bg: C
     }
 }
 
+#[cfg(feature = "screen")]
 pub fn put_str(screen: &mut Screen, mut x: usize, y: usize, s: &str, fg: Color, bg: Color) {
     #[cfg(feature = "ttf")]
     if baram_font::ttf_font::is_available() {
@@ -69,6 +73,7 @@ pub fn put_str(screen: &mut Screen, mut x: usize, y: usize, s: &str, fg: Color, 
     }
 }
 
+#[cfg(feature = "screen")]
 pub fn put_str_transparent(screen: &mut Screen, mut x: usize, y: usize, s: &str, fg: Color) {
     for &b in s.as_bytes() {
         if b >= 0x80 {
